@@ -1,0 +1,725 @@
+import React, { useState, useRef, useEffect } from 'react';
+import { Download, Layout, Type, GitMerge, ArrowRight, Layers, Maximize, RefreshCw, ChevronRight, Plus, Minus, FileCode } from 'lucide-react';
+
+const COLORS = {
+  blue: '#bfdbfe', // bg-blue-200
+  blueStroke: '#3b82f6', // text-blue-500
+  red: '#fecaca', // bg-red-200
+  redStroke: '#ef4444', // text-red-500
+  yellow: '#fef08a', // bg-yellow-200
+  yellowStroke: '#eab308', // text-yellow-500
+  gray: '#f3f4f6',
+  white: '#ffffff',
+  text: '#1f2937',
+  subText: '#4b5563'
+};
+
+// 図解パターンと設定定義
+const PATTERNS = [
+  {
+    id: 'contrast',
+    name: '① 対比',
+    category: '比べる',
+    description: '2つの要素を並べて比較し、違いを明確にする',
+    config: {
+      type: 'fixed',
+      fields: [
+        { key: 'a_main', label: '要素A', default: 'A' },
+        { key: 'b_main', label: '要素B', default: 'B' }
+      ]
+    }
+  },
+  {
+    id: 'opposition',
+    name: '② 対立',
+    category: '比べる',
+    description: '相反する2つの要素の関係性や対立構造を示す',
+    config: {
+      type: 'fixed',
+      fields: [
+        { key: 'a_claim', label: '主張A', default: '賛成' },
+        { key: 'b_claim', label: '主張B', default: '反対' },
+        { key: 'conflict', label: '対立点', default: '争点' }
+      ]
+    }
+  },
+  {
+    id: 'affinity',
+    name: '③ 親和',
+    category: '比べる',
+    description: '共通点や重なり合う部分を見つける（2〜3要素）',
+    config: {
+      type: 'hybrid',
+      fields: [
+        { key: 'common', label: '共通点', default: '共通項' }
+      ],
+      dynamic: {
+        label: 'グループ',
+        min: 2,
+        max: 3,
+        defaultItems: ['グループA', 'グループB']
+      }
+    }
+  },
+  {
+    id: 'cause_effect',
+    name: '④ 因果',
+    category: '並べる',
+    description: '原因と結果の流れを整理する',
+    config: {
+      type: 'fixed',
+      fields: [
+        { key: 'cause', label: '原因', default: '原因' },
+        { key: 'effect', label: '結果', default: '結果' },
+        { key: 'process', label: 'プロセス/理由', default: 'プロセス' }
+      ]
+    }
+  },
+  {
+    id: 'movement',
+    name: '⑤ 移動',
+    category: '並べる',
+    description: '現状から理想への移動や、要素の移動を示す',
+    config: {
+      type: 'fixed',
+      fields: [
+        { key: 'before', label: '現状 (Before)', default: '現状' },
+        { key: 'after', label: '理想 (After)', default: '理想' },
+        { key: 'item', label: '移動するもの', default: '変化' }
+      ]
+    }
+  },
+  {
+    id: 'step',
+    name: '⑥ 段階',
+    category: '並べる',
+    description: '時間の経過や手順をステップで示す',
+    config: {
+      type: 'dynamic',
+      dynamic: {
+        label: 'ステップ',
+        min: 2,
+        max: 6,
+        defaultItems: ['Step 1', 'Step 2', 'Step 3']
+      }
+    }
+  },
+  {
+    id: 'composition',
+    name: '⑦ 組成',
+    category: '組み立てる',
+    description: '全体がどのような要素で構成されているか分解する',
+    config: {
+      type: 'hybrid',
+      fields: [
+        { key: 'theme', label: '全体テーマ', default: '全体' }
+      ],
+      dynamic: {
+        label: '構成要素',
+        min: 2,
+        max: 6,
+        defaultItems: ['要素1', '要素2', '要素3']
+      }
+    }
+  },
+  {
+    id: 'development',
+    name: '⑧ 展開',
+    category: '組み立てる',
+    description: '抽象的な概念を具体化したり、論理を展開する',
+    config: {
+      type: 'hybrid',
+      fields: [
+        { key: 'conclusion', label: '主張 (結論)', default: '結論' },
+        { key: 'example', label: '具体例 (まとめ)', default: '具体例' }
+      ],
+      dynamic: {
+        label: '理由/根拠',
+        min: 1,
+        max: 5,
+        defaultItems: ['理由1', '理由2']
+      }
+    }
+  },
+  {
+    id: 'inclusion',
+    name: '⑨ 包含',
+    category: '組み立てる',
+    description: '範囲や視点の広さ（俯瞰）の関係を示す',
+    config: {
+      type: 'fixed',
+      fields: [
+        { key: 'outer', label: '全体 (大)', default: '市場全体' },
+        { key: 'inner', label: '部分 (小)', default: '自社' },
+        { key: 'external', label: '外部/他', default: '競合' }
+      ]
+    }
+  }
+];
+
+// 共通SVGコンポーネント
+const SvgContainer = ({ children }) => (
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400" className="w-full h-full bg-white drop-shadow-sm rounded-lg font-sans">
+    <defs>
+      <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+        <polygon points="0 0, 10 3.5, 0 7" fill="#6b7280" />
+      </marker>
+      <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+        <feDropShadow dx="1" dy="2" stdDeviation="2" floodOpacity="0.1" />
+      </filter>
+    </defs>
+    <rect width="600" height="400" fill="white" />
+    {children}
+  </svg>
+);
+
+// 修正: テキストがある場合のみシンプルに描画するコンポーネントに変更
+const Text = ({ x, y, text, size = 16, weight = "normal", color = COLORS.text, align = "middle", baseline = "middle" }) => {
+  if (!text) return null; // テキストがない場合は何も描画しない
+  return (
+    <text 
+      x={x} 
+      y={y} 
+      textAnchor={align} 
+      dominantBaseline={baseline}
+      fontSize={size} 
+      fontWeight={weight} 
+      fill={color}
+      style={{ pointerEvents: 'none', userSelect: 'none' }}
+    >
+      {text}
+    </text>
+  );
+};
+
+// 修正: サブテキストの有無判定を簡略化し、確実に表示されるように変更
+const CircleShape = ({ cx, cy, r, fill, stroke, label, subLabel }) => {
+  // サブテキストが存在するかどうかの単純な判定
+  const hasSub = subLabel && subLabel !== '';
+  
+  return (
+    <g filter="url(#shadow)">
+      <circle cx={cx} cy={cy} r={r} fill={fill} stroke={stroke} strokeWidth="3" />
+      
+      {/* メインラベル: サブがあるなら少し上にずらす */}
+      <Text 
+        x={cx} 
+        y={hasSub ? cy - 14 : cy} 
+        text={label} 
+        size={18} 
+        weight="bold" 
+      />
+      
+      {/* サブラベル: Textコンポーネント側でnullチェックするので常に渡す */}
+      <Text 
+        x={cx} 
+        y={cy + 16} 
+        text={subLabel} 
+        size={14} 
+        color={COLORS.subText} 
+      />
+    </g>
+  );
+};
+
+const BoxShape = ({ x, y, w, h, fill, stroke, label, subLabel, fontSize = 16 }) => (
+  <g filter="url(#shadow)">
+    <rect x={x} y={y} width={w} height={h} rx="6" fill={fill} stroke={stroke} strokeWidth="3" />
+    
+    <Text 
+      x={x + w/2} 
+      y={subLabel ? y + h/2 - 8 : y + h/2} 
+      text={label} 
+      size={fontSize} 
+      weight="bold" 
+    />
+    
+    <Text 
+      x={x + w/2} 
+      y={y + h/2 + 14} 
+      text={subLabel} 
+      size={12} 
+      color={COLORS.subText} 
+    />
+  </g>
+);
+
+// 図解描画ロジック
+const renderDiagram = (patternId, fixedData, dynamicItems) => {
+  switch (patternId) {
+    case 'contrast': // ① 対比
+      // 安全にデータを取り出す
+      const a_main = fixedData.a_main || '';
+      const b_main = fixedData.b_main || '';
+      
+      return (
+        <g>
+          <line x1="300" y1="50" x2="300" y2="350" stroke="#e5e7eb" strokeWidth="2" strokeDasharray="5,5" />
+          <CircleShape cx="150" cy="200" r="90" fill={COLORS.blue} stroke={COLORS.blueStroke} label={a_main} />
+          <CircleShape cx="450" cy="200" r="90" fill={COLORS.red} stroke={COLORS.redStroke} label={b_main} />
+          <Text x="300" y="380" text="VS" size={14} color="#9ca3af" weight="bold" />
+        </g>
+      );
+
+    case 'opposition': // ② 対立
+      return (
+        <g>
+          {/* 衝突マーク */}
+          <path d="M 280 160 L 320 240 M 320 160 L 280 240" stroke={COLORS.redStroke} strokeWidth="5" strokeLinecap="round" />
+          
+          <CircleShape cx="140" cy="200" r="80" fill={COLORS.blue} stroke={COLORS.blueStroke} label={fixedData.a_claim} />
+          <CircleShape cx="460" cy="200" r="80" fill={COLORS.red} stroke={COLORS.redStroke} label={fixedData.b_claim} />
+          
+          <line x1="225" y1="200" x2="270" y2="200" stroke="#6b7280" strokeWidth="3" markerEnd="url(#arrowhead)" />
+          <line x1="375" y1="200" x2="330" y2="200" stroke="#6b7280" strokeWidth="3" markerEnd="url(#arrowhead)" />
+          
+          <Text x="300" y="100" text={fixedData.conflict} size={18} weight="bold" />
+          <Text x="300" y="125" text="（対立の争点）" size={12} color="#9ca3af" />
+        </g>
+      );
+
+    case 'affinity': // ③ 親和
+      if (dynamicItems.length === 3) {
+        // 3要素（三つ巴）
+        return (
+          <g>
+            <circle cx="300" cy="170" r="90" fill={COLORS.blue} stroke={COLORS.blueStroke} strokeWidth="3" fillOpacity="0.6" />
+            <circle cx="230" cy="280" r="90" fill={COLORS.red} stroke={COLORS.redStroke} strokeWidth="3" fillOpacity="0.6" />
+            <circle cx="370" cy="280" r="90" fill={COLORS.yellow} stroke={COLORS.yellowStroke} strokeWidth="3" fillOpacity="0.6" />
+            
+            <Text x="300" y="170" text={dynamicItems[0]} size={16} weight="bold" />
+            <Text x="230" y="280" text={dynamicItems[1]} size={16} weight="bold" />
+            <Text x="370" y="280" text={dynamicItems[2]} size={16} weight="bold" />
+            
+            <Text x="300" y="240" text={fixedData.common} size={14} weight="bold" />
+          </g>
+        );
+      } else {
+        // 2要素（標準）
+        return (
+          <g>
+            <circle cx="240" cy="200" r="110" fill={COLORS.blue} stroke={COLORS.blueStroke} strokeWidth="3" fillOpacity="0.6" />
+            <circle cx="360" cy="200" r="110" fill={COLORS.red} stroke={COLORS.redStroke} strokeWidth="3" fillOpacity="0.6" />
+            
+            <Text x="170" y="200" text={dynamicItems[0]} size={18} weight="bold" />
+            <Text x="430" y="200" text={dynamicItems[1]} size={18} weight="bold" />
+            
+            <Text x="300" y="190" text={fixedData.common} size={16} weight="bold" />
+            <Text x="300" y="215" text="(共通項)" size={11} color="#4b5563" />
+          </g>
+        );
+      }
+
+    case 'cause_effect': // ④ 因果
+      return (
+        <g>
+          <CircleShape cx="150" cy="200" r="80" fill={COLORS.blue} stroke={COLORS.blueStroke} label={fixedData.cause} subLabel="原因" />
+          <CircleShape cx="450" cy="200" r="80" fill={COLORS.red} stroke={COLORS.redStroke} label={fixedData.effect} subLabel="結果" />
+          
+          <path d="M 240 200 H 360" stroke="#6b7280" strokeWidth="3" markerEnd="url(#arrowhead)" />
+          <rect x="260" y="170" width="80" height="30" rx="4" fill="white" stroke="#e5e7eb" />
+          <Text x="300" y="185" text={fixedData.process} size={12} color="#4b5563" />
+        </g>
+      );
+
+    case 'movement': // ⑤ 移動
+      return (
+        <g>
+          {/* Before Ghost */}
+          <circle cx="150" cy="200" r="70" fill="white" stroke="#cbd5e1" strokeWidth="2" strokeDasharray="6,4" />
+          <Text x="150" y="200" text={fixedData.before} size={16} color="#94a3b8" />
+          
+          {/* Arrow */}
+          <path d="M 230 200 Q 300 130 370 200" fill="none" stroke={COLORS.blueStroke} strokeWidth="3" markerEnd="url(#arrowhead)" />
+          <Text x="300" y="150" text={fixedData.item} size={14} color={COLORS.blueStroke} weight="bold" />
+          
+          {/* After */}
+          <CircleShape cx="450" cy="200" r="80" fill={COLORS.blue} stroke={COLORS.blueStroke} label={fixedData.after} subLabel="理想/After" />
+        </g>
+      );
+
+    case 'step': // ⑥ 段階
+      {
+        const count = dynamicItems.length;
+        const margin = 20;
+        const totalWidth = 560; // 600 - 40
+        const stepWidth = (totalWidth - (margin * (count - 1))) / count;
+        const startX = 20;
+
+        return (
+          <g>
+            {dynamicItems.map((item, i) => {
+              const x = startX + i * (stepWidth + margin);
+              const color = i === count - 1 ? COLORS.red : COLORS.blue;
+              const stroke = i === count - 1 ? COLORS.redStroke : COLORS.blueStroke;
+              return (
+                <g key={i}>
+                  <path 
+                    d={`M ${x} 150 H ${x + stepWidth - 20} L ${x + stepWidth} 200 L ${x + stepWidth - 20} 250 H ${x} L ${x + 20} 200 Z`} 
+                    fill={color} stroke={stroke} strokeWidth="2" 
+                  />
+                  <Text x={x + stepWidth/2} y={200} text={item} size={14} weight="bold" />
+                  <Text x={x + stepWidth/2} y={130} text={`STEP ${i + 1}`} size={12} color="#6b7280" />
+                </g>
+              );
+            })}
+          </g>
+        );
+      }
+
+    case 'composition': // ⑦ 組成
+      {
+        const count = dynamicItems.length;
+        const parentW = 160;
+        const parentX = (600 - parentW) / 2;
+        const childW = Math.min(100, (550 / count) - 10);
+        const totalChildW = count * childW + (count - 1) * 20;
+        const startX = (600 - totalChildW) / 2;
+
+        return (
+          <g>
+            <BoxShape x={parentX} y={50} w={parentW} h={70} fill={COLORS.blue} stroke={COLORS.blueStroke} label={fixedData.theme} />
+            
+            <line x1="300" y1="120" x2="300" y2="160" stroke="#6b7280" strokeWidth="2" />
+            <line x1={startX + childW/2} y1="160" x2={startX + totalChildW - childW/2} y2="160" stroke="#6b7280" strokeWidth="2" />
+            
+            {dynamicItems.map((item, i) => {
+              const x = startX + i * (childW + 20);
+              return (
+                <g key={i}>
+                  <line x1={x + childW/2} y1="160" x2={x + childW/2} y2="190" stroke="#6b7280" strokeWidth="2" markerEnd="url(#arrowhead)" />
+                  <BoxShape x={x} y={190} w={childW} h={60} fill={COLORS.yellow} stroke={COLORS.yellowStroke} label={item} fontSize={14} />
+                </g>
+              );
+            })}
+          </g>
+        );
+      }
+
+    case 'development': // ⑧ 展開
+      {
+        const count = dynamicItems.length;
+        const itemH = 50;
+        const gap = 20;
+        const totalH = count * itemH + (count - 1) * gap;
+        const startY = (400 - totalH) / 2;
+
+        return (
+          <g>
+             {/* Conclusion */}
+            <BoxShape x={40} y={160} w={120} h={80} fill={COLORS.blue} stroke={COLORS.blueStroke} label={fixedData.conclusion} subLabel="結論" />
+            
+            {/* Tree Lines */}
+            <path d="M 160 200 H 210" stroke="#6b7280" strokeWidth="2" />
+            <line x1="210" y1={startY + itemH/2} x2="210" y2={startY + totalH - itemH/2} stroke="#6b7280" strokeWidth="2" />
+            
+            {/* Reasons */}
+            {dynamicItems.map((item, i) => {
+              const y = startY + i * (itemH + gap);
+              return (
+                <g key={i}>
+                  <path d={`M 210 ${y + itemH/2} H 240`} stroke="#6b7280" strokeWidth="2" markerEnd="url(#arrowhead)" />
+                  <BoxShape x={240} y={y} w={140} h={itemH} fill={COLORS.gray} stroke="#9ca3af" label={item} fontSize={14} />
+                  
+                  {/* Connect to Example */}
+                  <path d={`M 380 ${y + itemH/2} H 410`} stroke="#e5e7eb" strokeWidth="1" />
+                </g>
+              );
+            })}
+
+            {/* Example Block (Right) */}
+             <path d={`M 410 ${startY + itemH/2} V ${startY + totalH - itemH/2}`} stroke="#e5e7eb" strokeWidth="2" />
+             <path d={`M 410 200 H 430`} stroke="#6b7280" strokeWidth="2" markerEnd="url(#arrowhead)" />
+             <BoxShape x={430} y={160} w={130} h={80} fill={COLORS.yellow} stroke={COLORS.yellowStroke} label={fixedData.example} subLabel="具体化" />
+             
+            <Text x="185" y="190" text="Why?" size={10} color="#6b7280" />
+            <Text x="405" y="190" text="So?" size={10} color="#6b7280" />
+          </g>
+        );
+      }
+
+    case 'inclusion': // ⑨ 包含
+      return (
+        <g>
+          {/* Outer */}
+          <circle cx="300" cy="200" r="150" fill={COLORS.gray} stroke="#9ca3af" strokeWidth="2" />
+          <Text x="300" y="80" text={fixedData.outer} size={18} weight="bold" />
+          
+          {/* Inner */}
+          <circle cx="300" cy="240" r="80" fill={COLORS.blue} stroke={COLORS.blueStroke} strokeWidth="3" />
+          <Text x="300" y="240" text={fixedData.inner} size={20} weight="bold" color="white" />
+          
+          {/* External */}
+          <circle cx="520" cy="100" r="45" fill="none" stroke={COLORS.redStroke} strokeWidth="2" strokeDasharray="4,4" />
+          <Text x="520" y="100" text={fixedData.external} size={14} color={COLORS.redStroke} />
+          
+          <path d="M 480 120 Q 450 150 420 180" fill="none" stroke={COLORS.redStroke} strokeWidth="1" markerEnd="url(#arrowhead)" />
+        </g>
+      );
+
+    default:
+      return null;
+  }
+};
+
+export default function ZukaiTool() {
+  const [selectedPatternId, setSelectedPatternId] = useState('contrast');
+  const [fixedValues, setFixedValues] = useState({});
+  const [dynamicValues, setDynamicValues] = useState([]);
+  const diagramRef = useRef(null);
+
+  const selectedPattern = PATTERNS.find(p => p.id === selectedPatternId);
+
+  // パターン変更時に初期化
+  useEffect(() => {
+    // 固定項目の初期化
+    const initialFixed = {};
+    if (selectedPattern.config.fields) {
+      selectedPattern.config.fields.forEach(field => {
+        initialFixed[field.key] = ''; // 空文字で初期化（プレースホルダー表示のため）
+      });
+    }
+    setFixedValues(initialFixed);
+
+    // 可変項目の初期化
+    if (selectedPattern.config.dynamic) {
+      setDynamicValues([...selectedPattern.config.dynamic.defaultItems]);
+    } else {
+      setDynamicValues([]);
+    }
+  }, [selectedPatternId]);
+
+  const handleFixedChange = (key, value) => {
+    setFixedValues(prev => ({ ...prev, [key]: value }));
+  };
+
+  const handleDynamicChange = (index, value) => {
+    const newItems = [...dynamicValues];
+    newItems[index] = value;
+    setDynamicValues(newItems);
+  };
+
+  const addDynamicItem = () => {
+    const { max, label } = selectedPattern.config.dynamic;
+    if (dynamicValues.length < max) {
+      setDynamicValues([...dynamicValues, `${label} ${dynamicValues.length + 1}`]);
+    }
+  };
+
+  const removeDynamicItem = () => {
+    const { min } = selectedPattern.config.dynamic;
+    if (dynamicValues.length > min) {
+      setDynamicValues(prev => prev.slice(0, -1));
+    }
+  };
+
+  const downloadImage = (format) => {
+    const svgElement = diagramRef.current.querySelector('svg');
+    if (!svgElement) return;
+
+    const serializer = new XMLSerializer();
+    const svgString = serializer.serializeToString(svgElement);
+    const blob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+
+    if (format === 'svg') {
+      const downloadLink = document.createElement('a');
+      downloadLink.href = url;
+      downloadLink.download = `図解_${selectedPattern.name}.svg`;
+      document.body.appendChild(downloadLink);
+      downloadLink.click();
+      document.body.removeChild(downloadLink);
+      URL.revokeObjectURL(url);
+    } else {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 1200;
+        canvas.height = 800;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = 'white';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, 1200, 800);
+        
+        const pngUrl = canvas.toDataURL('image/png');
+        const downloadLink = document.createElement('a');
+        downloadLink.href = pngUrl;
+        downloadLink.download = `図解_${selectedPattern.name}.png`;
+        document.body.appendChild(downloadLink);
+        downloadLink.click();
+        document.body.removeChild(downloadLink);
+        URL.revokeObjectURL(url);
+      };
+      img.src = url;
+    }
+  };
+
+  const categories = ['比べる', '並べる', '組み立てる'];
+
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-800 font-sans">
+      {/* Header */}
+      <header className="bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between shadow-sm sticky top-0 z-10">
+        <div className="flex items-center gap-2">
+          <Layout className="text-blue-600" size={24} />
+          <h1 className="text-xl font-bold bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent">
+            図解思考ツール
+          </h1>
+          <span className="text-xs bg-slate-100 text-slate-500 px-2 py-1 rounded ml-2">Beta 2.5</span>
+        </div>
+        <div className="flex gap-2">
+           <button 
+            onClick={() => downloadImage('svg')}
+            className="flex items-center gap-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 px-3 py-2 rounded-lg transition-colors text-sm font-medium"
+            title="ベクターデータとして保存"
+          >
+            <FileCode size={16} />
+            <span>SVG保存</span>
+          </button>
+          <button 
+            onClick={() => downloadImage('png')}
+            className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 rounded-lg transition-colors shadow-sm text-sm font-medium"
+            title="画像として保存"
+          >
+            <Download size={16} />
+            <span>PNG保存</span>
+          </button>
+        </div>
+      </header>
+
+      <div className="container mx-auto max-w-7xl p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+        
+        {/* Sidebar */}
+        <div className="lg:col-span-3 space-y-6 overflow-y-auto max-h-[calc(100vh-100px)] scrollbar-hide">
+          {categories.map(category => (
+            <div key={category} className="space-y-3">
+              <h3 className="text-sm font-bold text-slate-400 uppercase tracking-wider flex items-center gap-2">
+                {category === '比べる' && <GitMerge size={14} />}
+                {category === '並べる' && <ArrowRight size={14} />}
+                {category === '組み立てる' && <Layers size={14} />}
+                {category}
+              </h3>
+              <div className="grid gap-2">
+                {PATTERNS.filter(p => p.category === category).map(pattern => (
+                  <button
+                    key={pattern.id}
+                    onClick={() => setSelectedPatternId(pattern.id)}
+                    className={`text-left p-3 rounded-lg border transition-all duration-200 group relative overflow-hidden ${
+                      selectedPatternId === pattern.id
+                        ? 'bg-blue-50 border-blue-500 ring-1 ring-blue-500 shadow-sm'
+                        : 'bg-white border-slate-200 hover:border-blue-300 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="flex justify-between items-center mb-1">
+                      <span className={`font-bold ${selectedPatternId === pattern.id ? 'text-blue-700' : 'text-slate-700'}`}>
+                        {pattern.name}
+                      </span>
+                      {selectedPatternId === pattern.id && <ChevronRight size={16} className="text-blue-500" />}
+                    </div>
+                    <p className="text-xs text-slate-500 line-clamp-1">{pattern.description}</p>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Main Area */}
+        <div className="lg:col-span-9 grid grid-cols-1 lg:grid-cols-2 gap-6 h-fit">
+          
+          {/* Canvas Preview */}
+          <div className="flex flex-col gap-4">
+             <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden sticky top-24">
+                <div className="bg-slate-50 px-4 py-2 border-b border-slate-200 flex justify-between items-center">
+                  <span className="text-sm font-medium text-slate-600 flex items-center gap-2">
+                    <Maximize size={16} /> プレビュー
+                  </span>
+                  <span className="text-xs text-slate-400">リアルタイム反映中</span>
+                </div>
+                <div className="p-4 bg-slate-100/50 aspect-[3/2] flex items-center justify-center" ref={diagramRef}>
+                   <SvgContainer>
+                      {renderDiagram(selectedPatternId, fixedValues, dynamicValues)}
+                   </SvgContainer>
+                </div>
+                <div className="p-3 bg-slate-50 border-t border-slate-200 text-xs text-center text-slate-400">
+                   右クリックで画像をコピーすることも可能です
+                </div>
+             </div>
+          </div>
+
+          {/* Input Form */}
+          <div className="bg-white rounded-xl shadow-sm border border-slate-200 h-fit">
+            <div className="bg-slate-50 px-4 py-3 border-b border-slate-200">
+              <h2 className="font-bold text-slate-700 flex items-center gap-2">
+                <RefreshCw size={18} className="text-slate-400" />
+                {selectedPattern.name} の設定
+              </h2>
+            </div>
+            <div className="p-6 space-y-6">
+              
+              {/* Dynamic Inputs (Items) */}
+              {selectedPattern.config.dynamic && (
+                 <div className="space-y-3 pb-6 border-b border-slate-100">
+                    <div className="flex justify-between items-center">
+                       <label className="block text-sm font-semibold text-slate-700">
+                          {selectedPattern.config.dynamic.label} ({dynamicValues.length})
+                       </label>
+                       <div className="flex gap-1">
+                          <button 
+                            onClick={removeDynamicItem}
+                            disabled={dynamicValues.length <= selectedPattern.config.dynamic.min}
+                            className="p-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-600 disabled:opacity-30 disabled:cursor-not-allowed"
+                          >
+                             <Minus size={16} />
+                          </button>
+                          <button 
+                            onClick={addDynamicItem}
+                            disabled={dynamicValues.length >= selectedPattern.config.dynamic.max}
+                            className="p-1 rounded bg-blue-100 hover:bg-blue-200 text-blue-600 disabled:opacity-30 disabled:cursor-not-allowed"
+                          >
+                             <Plus size={16} />
+                          </button>
+                       </div>
+                    </div>
+                    <div className="grid gap-2">
+                       {dynamicValues.map((item, index) => (
+                          <input
+                             key={index}
+                             type="text"
+                             value={item}
+                             onChange={(e) => handleDynamicChange(index, e.target.value)}
+                             className="w-full p-2 text-sm rounded border border-slate-300 focus:ring-2 focus:ring-blue-500 outline-none bg-slate-50 focus:bg-white"
+                             placeholder={`${selectedPattern.config.dynamic.label} ${index + 1}`}
+                          />
+                       ))}
+                    </div>
+                 </div>
+              )}
+
+              {/* Fixed Inputs */}
+              {selectedPattern.config.fields && selectedPattern.config.fields.length > 0 && (
+                <div className="space-y-4">
+                  {selectedPattern.config.fields.map((field) => (
+                    <div key={field.key} className="space-y-1">
+                      <label className="block text-sm font-semibold text-slate-600">
+                        {field.label}
+                      </label>
+                      <input
+                        type="text"
+                        value={fixedValues[field.key] || ''}
+                        onChange={(e) => handleFixedChange(field.key, e.target.value)}
+                        placeholder={`${field.default}を入力...`}
+                        className="w-full p-3 rounded-lg border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all outline-none bg-slate-50 focus:bg-white"
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </div>
+  );
+}
